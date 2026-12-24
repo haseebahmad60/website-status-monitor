@@ -1,165 +1,120 @@
-from pathlib import Path
-import requests
-from datetime import datetime
-import config
+"""Check whether websites respond, and log the results."""
 import argparse
 import sys
+from datetime import datetime
+from pathlib import Path
 
-def get_arguments():
-    parser=argparse.ArgumentParser(description="Website Status Checker")
+import requests
+
+import config
+
+STATUSES = ("UP", "ISSUE", "DOWN", "TIMEOUT", "INVALID URL")
+
+
+def get_arguments(argv=None):
+    parser = argparse.ArgumentParser(description="Website Status Checker")
     parser.add_argument(
         "--file",
-        type=str,
+        default=config.INPUT_FILE,
         help="path to the file containing list of websites to monitor",
-        default=config.INPUT_FILE
     )
-
-
+    parser.add_argument("--website", help="url of the website to check")
+    parser.add_argument(
+        "--log", default=config.LOG_FILE, help="path to the log file"
+    )
     parser.add_argument(
         "--verbose",
         action="store_true",
-        help="show detailed output for each website"
-
+        help="show detailed output for each website",
     )
-
-    parser.add_argument(
-        "--log",
-        type=str,
-        default=config.LOG_FILE,
-        help="path to the log file"
-    )
-    parser.add_argument(
-        "--website",
-        type=str,
-        help="url of the website to check"
-    )
-
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
+def normalize_url(url):
+    """Add https:// when the target has no scheme."""
+    url = url.strip()
+    return url if "://" in url else f"https://{url}"
 
 
 def load_websites(file_path):
-    if not Path(file_path).exists():
-        print("file path does not exist")
-        sys.exit(1)
-    content=Path(file_path).read_text()
-    websites=content.splitlines()
-    return websites
+    """Return the non-blank lines of a target file."""
+    lines = Path(file_path).read_text(encoding="utf-8").splitlines()
+    return [line.strip() for line in lines if line.strip()]
 
-def save_result(file_path,result):
-    file.write(result)
-    
-
-def check_websites():
-    """
-    Deprecated function. Preserved for reference.
-    
-    timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    start_header = f"\n--- Run Started: {timestamp} ---\n"
-    print(start_header)
-                        
-    websites=load_websites()
-    with open(config.LOG_FILE,'a') as file:
-        save_result(file, start_header)
-        for website in websites:
-            response_time=""
-            if not website.strip():
-                continue
-            try:
-                response=requests.get(website,timeout=config.TIMEOUT)
-                if response.status_code==200:
-                    status= "UP"
-                    response_time=f" - {round(response.elapsed.total_seconds(), 2)}s"
-                else:
-                    status="ISSUE"
-
-            except requests.RequestException:
-                status="DOWN"
-        
-            result=f"{website} -> {status}{response_time}\n"
-            print(result.strip())
-            save_result(file,result)
-    """
-    pass
 
 def check_website(url):
-    try:    
-        response=requests.get(url,timeout=config.TIMEOUT)
-        if response.status_code==200:
-            return "UP",response.elapsed.total_seconds()
-        else:
-            return "ISSUE",None
+    """Return (status, response time in seconds or None)."""
+    try:
+        response = requests.get(url, timeout=config.TIMEOUT)
     except requests.exceptions.Timeout:
-        print("timeout")
-        return "DOWN",None
-    except requests.exceptions.ConnectionError:
-        print("connection error (domain does not exist)")
-        return "DOWN",None
-    except requests.exceptions.MissingSchema:
-        print("invalid url")
-        return "DOWN",None
-    except requests.exceptions.InvalidURL:
-        print("invalid url")
-        return "DOWN",None
+        return "TIMEOUT", None
+    except (
+        requests.exceptions.InvalidURL,
+        requests.exceptions.InvalidSchema,
+        requests.exceptions.MissingSchema,
+    ):
+        return "INVALID URL", None
     except requests.RequestException:
-        print("unexpected error")
-        return "DOWN",None
-
-def log_result(result,log_file_path):
-    with open(log_file_path,'a') as file:
-        file.write(result)
-
-if __name__=="__main__":
-    args=get_arguments()
-    
-    total_checked = 0
-    status_counts = {
-    "UP": 0,
-    "DOWN": 0,
-    "TIMEOUT": 0,
-    "INVALID URL": 0,
-    "ISSUE": 0
-    }
+        return "DOWN", None
+    status = "UP" if response.status_code == 200 else "ISSUE"
+    return status, response.elapsed.total_seconds()
 
 
-    timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    start_header = f"\n--- Run Started: {timestamp} ---\n"
-    print(start_header)
-    log_result(start_header,args.log)
+def format_result(url, status, response_time, verbose=False):
+    if verbose:
+        timing = "N/A" if response_time is None else f"{response_time:.2f}s"
+        now = datetime.now().strftime("%H:%M:%S")
+        return f"[{now}] {url} -> {status} (Response Time: {timing})"
+    timing = "" if response_time is None else f" - {response_time:.2f}s"
+    return f"{url} -> {status}{timing}"
+
+
+def log_result(text, log_file_path):
+    path = Path(log_file_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as file:
+        file.write(text + "\n")
+
+
+def run(websites, log_file_path, verbose=False):
+    """Check every unique target and return the number of each status."""
+    counts = dict.fromkeys(STATUSES, 0)
+
+    def report(text):
+        print(text)
+        log_result(text, log_file_path)
+
+    report(f"--- Run Started: {datetime.now():%Y-%m-%d %H:%M:%S} ---")
+    for url in sorted({normalize_url(site) for site in websites}):
+        status, response_time = check_website(url)
+        counts[status] += 1
+        report(format_result(url, status, response_time, verbose))
+
+    report("--- Summary ---")
+    report(f"Total websites checked: {sum(counts.values())}")
+    for status in STATUSES:
+        report(f"{status}: {counts[status]}")
+    report("--- End of Run ---")
+    return counts
+
+
+def main(argv=None):
+    """Return 0 if every site is up, 1 if any is not, 2 for bad input."""
+    args = get_arguments(argv)
     if args.website:
         websites = [args.website]
     else:
-        websites = load_websites(args.file)
-    """ changing them to set removes duplicates then we change it back to list
-    and then we sort alphavbetically"""
-    non_duplicated=sorted(list(set(websites)))
-
-    for website in non_duplicated:
-        status,response_time=check_website(website)
-        if args.verbose:
-            check_time = datetime.now().strftime("%H:%M:%S")
-            time_info = f" (Response Time: {round(response_time, 2)}s)" if response_time else " (Response Time: N/A)"
-            result = f"[{check_time}] {website} -> {status}{time_info}\n"
-        else:
-            time_str = ""
-            if response_time:
-                time_str = f" - {round(response_time, 2)}s"
-            result = f"{website} -> {status}{time_str}\n"
-        print(result.strip())   
-        total_checked+=1
-        status_counts[status]+=1
-        log_result(result,args.log)
+        try:
+            websites = load_websites(args.file)
+        except OSError as error:
+            print(f"Cannot read target file: {error}", file=sys.stderr)
+            return 2
+    if not websites:
+        print("No websites to check.", file=sys.stderr)
+        return 2
+    counts = run(websites, args.log, args.verbose)
+    return 0 if counts["UP"] == sum(counts.values()) else 1
 
 
-    total_down = status_counts["DOWN"] + status_counts["TIMEOUT"] + status_counts["INVALID URL"]
-
-    summary=f"""
-    --- Summary ---
-    Total websites checked: {total_checked}
-    Total UP: {status_counts['UP']}
-    Total DOWN: {total_down}
-    --- End of Run ---
-    """
-    print(summary)
-    log_result(summary,args.log)
+if __name__ == "__main__":
+    sys.exit(main())

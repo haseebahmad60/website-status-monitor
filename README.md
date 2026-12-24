@@ -1,134 +1,106 @@
 # Website Status Monitor
 
-A high-quality, production-ready Python command-line automation utility designed to monitor website availability, measure server response times, and log run summaries. Developed as part of a Python automation portfolio.
+[![CI](https://github.com/haseebahmad60/website-status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/haseebahmad60/website-status-monitor/actions/workflows/ci.yml)
 
----
+A Python command-line utility that checks one website or a file of targets, measures response time, classifies common failures, and appends a local run log.
 
-## 📋 Project Overview
+I built it as an automation exercise to practice HTTP requests, command-line options, exit codes, configuration, and failure handling.
 
-This utility was created to solve the need for a lightweight, dependency-light monitoring agent that can be scheduled via CRON, used ad-hoc in DevOps workflows, or integrated into deployment pipelines. It monitors websites listed in a text file or passed directly via CLI, classifies failures into distinct buckets (Down, Timeouts, Server Issues, Invalid URLs), and maintains persistent run history logs.
+## Features
 
----
+- Checks a single target with `--website` or reads one URL per line from a file
+- Adds an `https://` scheme when a target does not include one
+- Measures response time and reports HTTP status
+- Separates connection errors, timeouts, invalid URLs, and server errors
+- Supports custom target and log paths
+- Provides optional verbose output and a run summary
+- Returns `0` when every site is up, `1` when any is not, and `2` when there is nothing valid to check
 
-## ✨ Features
+## Setup
 
-- **Double-Mode Input**: Check a single site directly (`--website`) or process a batch list from a text file (`--file`).
-- **Resilient Exception Handling**: Safely catches connection losses, domain resolution failures, syntax invalidities, and timeouts without crashing the script.
-- **Detailed Log Auditing**: Tracks check history in a persistent log file with full run start/end times and individual query timestamps.
-- **Custom Config & Constant Swapping**: Set default timeouts and file paths centrally in `config.py`.
-- **Dynamic Startup Banner**: Provides visual clarity on execution settings, source data, and total URL load counts.
-- **Strict Exit Status Compliance**: Returns standardized POSIX-compliant exit codes for automation pipeline integration.
+```powershell
+git clone https://github.com/haseebahmad60/website-status-monitor.git
+cd website-status-monitor
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
 
----
+## Usage
 
-## 🛠️ Requirements
+Check the targets in the bundled `web.txt` file:
 
-- Python 3.8+
-- External libraries listed in `requirements.txt` (specifically `requests`).
-
----
-
-## 🚀 Installation
-
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/your-username/website-status-monitor.git
-   cd website-status-monitor
-   ```
-
-2. **Set up a Virtual Environment (Optional but Recommended)**:
-   ```bash
-   python -m venv venv
-   # On Windows:
-   venv\Scripts\activate
-   # On macOS/Linux:
-   source venv/bin/activate
-   ```
-
-3. **Install Dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
----
-
-## 💻 How to Run
-
-### Run with Default Settings
-Reads targets from the default `web.txt` and appends output to `monitor_log.txt`:
-```bash
+```powershell
 python monitor.py
 ```
 
-### Check a Single Website Directly
-```bash
-python monitor.py --website google.com
+Check one website:
+
+```powershell
+python monitor.py --website github.com
 ```
 
-### Run with Verbose Detail
-Enables per-site query timestamps and response timings in the CLI console:
-```bash
-python monitor.py --verbose
+Use custom files or verbose output:
+
+```powershell
+python monitor.py --file websites.txt --log logs/monitor.log --verbose
 ```
 
-### Run with Custom Paths
-```bash
-python monitor.py --file my_websites.txt --log logs/audit.log
-```
+Run `python monitor.py --help` for the complete option list.
 
----
-
-## 📄 Example Output
+## Example output
 
 ```text
-==================================================
-             WEBSITE STATUS MONITOR
-                  Version 1.0
-==================================================
-[+] Start Time: 2026-07-17 15:44:50
-[+] Source:     File (web.txt)
-[+] Total URLs: 3
-==================================================
-google.com -> UP - 0.12s
-github.com -> UP - 0.23s
-invalid-domain-xyz.com -> DOWN
-
---------------------------------------------------
-                   RUN SUMMARY
---------------------------------------------------
-Total Checked:   3
-Successful (UP): 2
-Failed/Issues:   1
-  - Connection Down: 1
-  - Timeouts:        0
-  - Invalid URLs:    0
-  - Server Issues:   0
---------------------------------------------------
-[+] End Time: 2026-07-17 15:45:02
-==================================================
+--- Run Started: 2026-08-12 10:30:00 ---
+https://github.com -> UP - 0.23s
+https://google.com -> UP - 0.12s
+https://invalid-domain.example -> DOWN
+--- Summary ---
+Total websites checked: 3
+UP: 2
+ISSUE: 0
+DOWN: 1
+TIMEOUT: 0
+INVALID URL: 0
+--- End of Run ---
 ```
 
----
+Timings and statuses depend on the network and target servers. `ISSUE` means the server answered with a status other than 200.
 
-## 📂 Project Structure
+## Tests
+
+The tests replace network calls with fakes, so they run offline:
+
+```powershell
+pip install pytest
+python -m pytest
+```
+
+## Project structure
 
 ```text
-website-status-checker/
-│
-├── monitor.py           # Core logic containing CLI parsing, ping runs, and error classification.
-├── config.py            # Global constant parameters (timeouts, target file defaults).
-├── web.txt              # Standard target database containing URLs to check (one per line).
-├── requirements.txt     # Pinpoints external library requirements.
-├── README.md            # Comprehensive project introduction and instructions.
-├── notes.md             # Developer logs, key concept summaries, and learnings.
-├── monitor_log.txt      # Automated runtime history audits (created dynamically).
-└── __pycache__/         # Python compiled bytecode folder.
+|-- monitor.py      # CLI, request workflow, classification, and summary
+|-- config.py       # Default timeout and file paths
+|-- web.txt         # Example target list
+|-- tests/          # Offline tests
+|-- notes.md        # Learning notes and design decisions
+|-- requirements.txt
+`-- README.md
 ```
 
----
+The monitor log is generated locally and excluded from Git.
 
-## 🛣️ Future Improvements
+## Concepts demonstrated
 
-- **Email/Slack Alerting**: Send automated notifications when a mission-critical URL fails.
-- **Concurrent Checkers**: Use python `asyncio` or thread pooling to scan hundreds of sites concurrently.
-- **HTML Dashboard Generation**: Build a secondary script to compile the text logs into a rich HTML visualization dashboard.
+- HTTP requests and timeouts with `requests`
+- URL normalization and exception handling
+- CLI design with `argparse`
+- Configuration constants and `pathlib`
+- Timestamped logs, summaries, and process exit codes
+
+## Limitations
+
+- Checks run sequentially, so large target lists can be slow.
+- A successful HTTP response only confirms that a server responded; it does not validate page content or application health.
+- There are no retries, alerts, or historical metrics yet.
+- This is a learning utility, not a replacement for a production monitoring platform.
